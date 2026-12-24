@@ -1,0 +1,18 @@
+name: Build massXbox360
+on: [push, workflow_dispatch]
+jobs:
+  build:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build
+        shell: cmd
+        run: |
+          for /f "usebackq tokens=*" %%i in (`"%ProgramFiles(x86)%\Microsoft Visual Studio\Installer\vswhere.exe" -latest -property installationPath`) do call "%%i\VC\Auxiliary\Build\vcvars64.bat"
+          if not exist build mkdir build
+          python -c "from pathlib import Path; Path('src/shader.inc').write_text('static const char shaderSource[] = R\x22HLSL('+Path('src/dashboard.hlsl').read_text()+')HLSL\x22;')"
+          cl /nologo /std:c++17 /EHsc /O2 /MT /DNOMINMAX /DUNICODE /D_UNICODE src\main.cpp /Fe:build\massXbox360.exe /link /SUBSYSTEM:WINDOWS d3d11.lib dxgi.lib d3dcompiler.lib d2d1.lib dwrite.lib xinput.lib user32.lib
+      - uses: actions/upload-artifact@v4
+        with:
+          name: massXbox360-x64
+          path: build/massXbox360.exe
