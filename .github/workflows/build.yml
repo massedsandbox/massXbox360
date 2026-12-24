@@ -5,13 +5,16 @@ jobs:
     runs-on: windows-latest
     steps:
       - uses: actions/checkout@v4
+      - name: Restore WebView2 SDK
+        shell: pwsh
+        run: nuget install Microsoft.Web.WebView2 -Version 1.0.2903.40 -OutputDirectory packages
       - name: Build
         shell: cmd
         run: |
           for /f "usebackq tokens=*" %%i in (`"%ProgramFiles(x86)%\Microsoft Visual Studio\Installer\vswhere.exe" -latest -property installationPath`) do call "%%i\VC\Auxiliary\Build\vcvars64.bat"
           if not exist build mkdir build
           python -c "from pathlib import Path; Path('src/shader.inc').write_text('static const char shaderSource[] = R\x22HLSL('+Path('src/dashboard.hlsl').read_text()+')HLSL\x22;')"
-          cl /nologo /std:c++17 /EHsc /O2 /MT /DNOMINMAX /DUNICODE /D_UNICODE src\main.cpp /Fe:build\massXbox360.exe /link /SUBSYSTEM:WINDOWS d3d11.lib dxgi.lib d3dcompiler.lib d2d1.lib dwrite.lib xinput.lib user32.lib
+          cl /nologo /std:c++17 /EHsc /O2 /MT /DNOMINMAX /DUNICODE /D_UNICODE /I packages\Microsoft.Web.WebView2.1.0.2903.40\build\native\include src\main.cpp /Fe:build\massXbox360.exe /link /SUBSYSTEM:WINDOWS d3d11.lib dxgi.lib d3dcompiler.lib d2d1.lib dwrite.lib xinput.lib user32.lib advapi32.lib packages\Microsoft.Web.WebView2.1.0.2903.40\build\native\x64\WebView2LoaderStatic.lib
       - uses: actions/upload-artifact@v4
         with:
           name: massXbox360-x64
