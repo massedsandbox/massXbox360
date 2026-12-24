@@ -14,7 +14,7 @@ using Microsoft::WRL::ComPtr;
 ComPtr<ID3D11Device> dev; ComPtr<ID3D11DeviceContext> ctx; ComPtr<IDXGISwapChain> swap;
 ComPtr<ID3D11RenderTargetView> rtv; ComPtr<ID3D11VertexShader> vs; ComPtr<ID3D11PixelShader> ps; ComPtr<ID3D11Buffer> cb;
 ComPtr<ID2D1Factory> factory; ComPtr<ID2D1RenderTarget> target; ComPtr<ID2D1SolidColorBrush> brush;
-ComPtr<IDWriteFactory> dw; ComPtr<IDWriteTextFormat> big,small;
+ComPtr<IDWriteFactory> dw; ComPtr<IDWriteTextFormat> big,smallFont;
 HWND window; int selected=0,section=0; bool guide=false,detail=false; float focus=0; DWORD previous=0;
 auto start=std::chrono::steady_clock::now(), last=start;
 const wchar_t* sections[]={L"My Xbox",L"Game Library",L"Media",L"System Settings"};
@@ -26,10 +26,10 @@ if(FAILED(hr))hr=D3D11CreateDeviceAndSwapChain(nullptr,D3D_DRIVER_TYPE_WARP,null
 ComPtr<ID3DBlob> a,b,err; if(FAILED(D3DCompile(shaderSource,sizeof(shaderSource)-1,nullptr,nullptr,nullptr,"VS","vs_4_0",0,0,&a,&err)))return false;if(FAILED(D3DCompile(shaderSource,sizeof(shaderSource)-1,nullptr,nullptr,nullptr,"PS","ps_4_0",0,0,&b,&err)))return false;
 if(FAILED(dev->CreateVertexShader(a->GetBufferPointer(),a->GetBufferSize(),nullptr,&vs))||FAILED(dev->CreatePixelShader(b->GetBufferPointer(),b->GetBufferSize(),nullptr,&ps)))return false;
 D3D11_BUFFER_DESC bd={};bd.ByteWidth=16;bd.Usage=D3D11_USAGE_DEFAULT;bd.BindFlags=D3D11_BIND_CONSTANT_BUFFER;if(FAILED(dev->CreateBuffer(&bd,nullptr,&cb)))return false;
-if(FAILED(D2D1CreateFactory(D2D1_FACTORY_TYPE_SINGLE_THREADED,&factory)))return false;if(FAILED(DWriteCreateFactory(DWRITE_FACTORY_TYPE_SHARED,__uuidof(IDWriteFactory),reinterpret_cast<IUnknown**>(dw.GetAddressOf()))))return false;
-if(FAILED(dw->CreateTextFormat(L"Segoe UI",nullptr,DWRITE_FONT_WEIGHT_LIGHT,DWRITE_FONT_STYLE_NORMAL,DWRITE_FONT_STRETCH_NORMAL,42,L"en-us",&big)))return false;if(FAILED(dw->CreateTextFormat(L"Segoe UI",nullptr,DWRITE_FONT_WEIGHT_NORMAL,DWRITE_FONT_STYLE_NORMAL,DWRITE_FONT_STRETCH_NORMAL,22,L"en-us",&small)))return false;return resize();}
+if(FAILED(D2D1CreateFactory(D2D1_FACTORY_TYPE_SINGLE_THREADED,factory.GetAddressOf())))return false;if(FAILED(DWriteCreateFactory(DWRITE_FACTORY_TYPE_SHARED,__uuidof(IDWriteFactory),reinterpret_cast<IUnknown**>(dw.GetAddressOf()))))return false;
+if(FAILED(dw->CreateTextFormat(L"Segoe UI",nullptr,DWRITE_FONT_WEIGHT_LIGHT,DWRITE_FONT_STYLE_NORMAL,DWRITE_FONT_STRETCH_NORMAL,42,L"en-us",&big)))return false;if(FAILED(dw->CreateTextFormat(L"Segoe UI",nullptr,DWRITE_FONT_WEIGHT_NORMAL,DWRITE_FONT_STYLE_NORMAL,DWRITE_FONT_STRETCH_NORMAL,22,L"en-us",&smallFont)))return false;return resize();}
 void box(float x,float y,float w,float h,D2D1_COLOR_F c){brush->SetColor(c);target->FillRectangle(D2D1::RectF(x,y,x+w,y+h),brush.Get());}
-void text(const wchar_t* s,float x,float y,float w,float h,bool large=false){brush->SetColor(D2D1::ColorF(1,1,1));target->DrawText(s,(UINT32)wcslen(s),large?big.Get():small.Get(),D2D1::RectF(x,y,x+w,y+h),brush.Get());}
+void text(const wchar_t* s,float x,float y,float w,float h,bool large=false){brush->SetColor(D2D1::ColorF(1,1,1));target->DrawText(s,(UINT32)wcslen(s),large?big.Get():smallFont.Get(),D2D1::RectF(x,y,x+w,y+h),brush.Get());}
 void key(WPARAM k){if(k==VK_ESCAPE){if(guide)guide=false;else if(detail)detail=false;else guide=true;return;}if(k==VK_RETURN){if(guide)guide=false;else detail=!detail;return;}if(guide||detail)return;if(k==VK_LEFT)selected=(selected+3)%4;if(k==VK_RIGHT)selected=(selected+1)%4;if(k==VK_UP){section=(section+3)%4;selected=0;}if(k==VK_DOWN){section=(section+1)%4;selected=0;}}
 void frame(){if(!target||IsIconic(window))return;auto now=std::chrono::steady_clock::now();float t=std::chrono::duration<float>(now-start).count(),dt=std::min(.05f,std::chrono::duration<float>(now-last).count());last=now;focus+=(selected-focus)*std::min(1.f,dt*10);
 XINPUT_STATE pad={};if(XInputGetState(0,&pad)==ERROR_SUCCESS){DWORD p=pad.Gamepad.wButtons,n=p&~previous;previous=p;if(n&XINPUT_GAMEPAD_DPAD_LEFT)key(VK_LEFT);if(n&XINPUT_GAMEPAD_DPAD_RIGHT)key(VK_RIGHT);if(n&XINPUT_GAMEPAD_DPAD_UP)key(VK_UP);if(n&XINPUT_GAMEPAD_DPAD_DOWN)key(VK_DOWN);if(n&XINPUT_GAMEPAD_A)key(VK_RETURN);if(n&XINPUT_GAMEPAD_B)key(VK_ESCAPE);if(n&XINPUT_GAMEPAD_START)guide=!guide;}
