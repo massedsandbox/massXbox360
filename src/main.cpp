@@ -1,0 +1,39 @@
+#define WIN32_LEAN_AND_MEAN
+#include <windows.h>
+#include <d3d11.h>
+#include <d3dcompiler.h>
+#include <d2d1.h>
+#include <dwrite.h>
+#include <xinput.h>
+#include <wrl/client.h>
+#include <cmath>
+#include <algorithm>
+#include <chrono>
+#include "shader.inc"
+using Microsoft::WRL::ComPtr;
+ComPtr<ID3D11Device> dev; ComPtr<ID3D11DeviceContext> ctx; ComPtr<IDXGISwapChain> swap;
+ComPtr<ID3D11RenderTargetView> rtv; ComPtr<ID3D11VertexShader> vs; ComPtr<ID3D11PixelShader> ps; ComPtr<ID3D11Buffer> cb;
+ComPtr<ID2D1Factory> factory; ComPtr<ID2D1RenderTarget> target; ComPtr<ID2D1SolidColorBrush> brush;
+ComPtr<IDWriteFactory> dw; ComPtr<IDWriteTextFormat> big,small;
+HWND window; int selected=0,section=0; bool guide=false,detail=false; float focus=0; DWORD previous=0;
+auto start=std::chrono::steady_clock::now(), last=start;
+const wchar_t* sections[]={L"My Xbox",L"Game Library",L"Media",L"System Settings"};
+const wchar_t* cards[][4]={{L"Play Game",L"Game Library",L"Profile",L"Achievements"},{L"All Games",L"Arcade",L"Demos",L"Recently Played"},{L"Music",L"Videos",L"Pictures",L"Media Center"},{L"Console Settings",L"Display",L"Audio",L"Storage"}};
+bool resize(){if(!swap)return false;ctx->OMSetRenderTargets(0,nullptr,nullptr);brush.Reset();target.Reset();rtv.Reset();if(FAILED(swap->ResizeBuffers(0,0,0,DXGI_FORMAT_UNKNOWN,0)))return false;ComPtr<ID3D11Texture2D> tex;if(FAILED(swap->GetBuffer(0,IID_PPV_ARGS(&tex))))return false;if(FAILED(dev->CreateRenderTargetView(tex.Get(),nullptr,&rtv)))return false;ComPtr<IDXGISurface> surf;if(FAILED(tex.As(&surf)))return false;auto prop=D2D1::RenderTargetProperties(D2D1_RENDER_TARGET_TYPE_DEFAULT,D2D1::PixelFormat(DXGI_FORMAT_B8G8R8A8_UNORM,D2D1_ALPHA_MODE_IGNORE));if(FAILED(factory->CreateDxgiSurfaceRenderTarget(surf.Get(),&prop,&target)))return false;return SUCCEEDED(target->CreateSolidColorBrush(D2D1::ColorF(1,1,1),&brush));}
+bool init(){DXGI_SWAP_CHAIN_DESC d={};d.BufferCount=2;d.BufferDesc.Format=DXGI_FORMAT_B8G8R8A8_UNORM;d.BufferUsage=DXGI_USAGE_RENDER_TARGET_OUTPUT;d.OutputWindow=window;d.SampleDesc.Count=1;d.Windowed=TRUE;d.SwapEffect=DXGI_SWAP_EFFECT_DISCARD;
+HRESULT hr=D3D11CreateDeviceAndSwapChain(nullptr,D3D_DRIVER_TYPE_HARDWARE,nullptr,D3D11_CREATE_DEVICE_BGRA_SUPPORT,nullptr,0,D3D11_SDK_VERSION,&d,&swap,&dev,nullptr,&ctx);
+if(FAILED(hr))hr=D3D11CreateDeviceAndSwapChain(nullptr,D3D_DRIVER_TYPE_WARP,nullptr,D3D11_CREATE_DEVICE_BGRA_SUPPORT,nullptr,0,D3D11_SDK_VERSION,&d,&swap,&dev,nullptr,&ctx);if(FAILED(hr))return false;
+ComPtr<ID3DBlob> a,b,err; if(FAILED(D3DCompile(shaderSource,sizeof(shaderSource)-1,nullptr,nullptr,nullptr,"VS","vs_4_0",0,0,&a,&err)))return false;if(FAILED(D3DCompile(shaderSource,sizeof(shaderSource)-1,nullptr,nullptr,nullptr,"PS","ps_4_0",0,0,&b,&err)))return false;
+if(FAILED(dev->CreateVertexShader(a->GetBufferPointer(),a->GetBufferSize(),nullptr,&vs))||FAILED(dev->CreatePixelShader(b->GetBufferPointer(),b->GetBufferSize(),nullptr,&ps)))return false;
+D3D11_BUFFER_DESC bd={};bd.ByteWidth=16;bd.Usage=D3D11_USAGE_DEFAULT;bd.BindFlags=D3D11_BIND_CONSTANT_BUFFER;if(FAILED(dev->CreateBuffer(&bd,nullptr,&cb)))return false;
+if(FAILED(D2D1CreateFactory(D2D1_FACTORY_TYPE_SINGLE_THREADED,&factory)))return false;if(FAILED(DWriteCreateFactory(DWRITE_FACTORY_TYPE_SHARED,__uuidof(IDWriteFactory),reinterpret_cast<IUnknown**>(dw.GetAddressOf()))))return false;
+if(FAILED(dw->CreateTextFormat(L"Segoe UI",nullptr,DWRITE_FONT_WEIGHT_LIGHT,DWRITE_FONT_STYLE_NORMAL,DWRITE_FONT_STRETCH_NORMAL,42,L"en-us",&big)))return false;if(FAILED(dw->CreateTextFormat(L"Segoe UI",nullptr,DWRITE_FONT_WEIGHT_NORMAL,DWRITE_FONT_STYLE_NORMAL,DWRITE_FONT_STRETCH_NORMAL,22,L"en-us",&small)))return false;return resize();}
+void box(float x,float y,float w,float h,D2D1_COLOR_F c){brush->SetColor(c);target->FillRectangle(D2D1::RectF(x,y,x+w,y+h),brush.Get());}
+void text(const wchar_t* s,float x,float y,float w,float h,bool large=false){brush->SetColor(D2D1::ColorF(1,1,1));target->DrawText(s,(UINT32)wcslen(s),large?big.Get():small.Get(),D2D1::RectF(x,y,x+w,y+h),brush.Get());}
+void key(WPARAM k){if(k==VK_ESCAPE){if(guide)guide=false;else if(detail)detail=false;else guide=true;return;}if(k==VK_RETURN){if(guide)guide=false;else detail=!detail;return;}if(guide||detail)return;if(k==VK_LEFT)selected=(selected+3)%4;if(k==VK_RIGHT)selected=(selected+1)%4;if(k==VK_UP){section=(section+3)%4;selected=0;}if(k==VK_DOWN){section=(section+1)%4;selected=0;}}
+void frame(){if(!target||IsIconic(window))return;auto now=std::chrono::steady_clock::now();float t=std::chrono::duration<float>(now-start).count(),dt=std::min(.05f,std::chrono::duration<float>(now-last).count());last=now;focus+=(selected-focus)*std::min(1.f,dt*10);
+XINPUT_STATE pad={};if(XInputGetState(0,&pad)==ERROR_SUCCESS){DWORD p=pad.Gamepad.wButtons,n=p&~previous;previous=p;if(n&XINPUT_GAMEPAD_DPAD_LEFT)key(VK_LEFT);if(n&XINPUT_GAMEPAD_DPAD_RIGHT)key(VK_RIGHT);if(n&XINPUT_GAMEPAD_DPAD_UP)key(VK_UP);if(n&XINPUT_GAMEPAD_DPAD_DOWN)key(VK_DOWN);if(n&XINPUT_GAMEPAD_A)key(VK_RETURN);if(n&XINPUT_GAMEPAD_B)key(VK_ESCAPE);if(n&XINPUT_GAMEPAD_START)guide=!guide;}
+auto size=target->GetPixelSize();float data[]={t,focus,std::clamp((t-1.f)/2.f,0.f,1.f),float(size.width)/std::max(1u,size.height)};ctx->UpdateSubresource(cb.Get(),0,nullptr,data,0,0);D3D11_VIEWPORT vp={0,0,float(size.width),float(size.height),0,1};ctx->RSSetViewports(1,&vp);ctx->OMSetRenderTargets(1,rtv.GetAddressOf(),nullptr);ctx->IASetPrimitiveTopology(D3D11_PRIMITIVE_TOPOLOGY_TRIANGLELIST);ctx->VSSetShader(vs.Get(),nullptr,0);ctx->PSSetShader(ps.Get(),nullptr,0);ctx->PSSetConstantBuffers(0,1,cb.GetAddressOf());ctx->Draw(3,0);ctx->OMSetRenderTargets(0,nullptr,nullptr);ctx->Flush();
+target->BeginDraw();target->SetTransform(D2D1::Matrix3x2F::Scale(float(size.width)/1280,float(size.height)/720));if(t<3){text(L"massXbox360",480,310,500,100,true);}else{text(L"massXbox360",60,35,500,70,true);text(L"Player 1",1050,50,200,50);for(int j=0;j<4;j++){float y=190+j*65;if(j==section)box(35,y-5,230,54,D2D1::ColorF(.5f,.72f,.18f,.85f));text(sections[j],50,y,220,50);}for(int j=0;j<4;j++){float dist=j-focus,x=570+dist*205,y=210+std::abs(dist)*35,w=190-std::min(60.f,std::abs(dist)*18);box(x+8,y+12,w,265,D2D1::ColorF(0,0,0,.25f));box(x,y,w,265,D2D1::ColorF(.25f,.48f,.12f));box(x,y,w,85,D2D1::ColorF(.62f,.8f,.25f));text(cards[section][j],x+12,y+115,w-20,120);if(j==selected){brush->SetColor(D2D1::ColorF(1,1,1));target->DrawRectangle(D2D1::RectF(x,y,x+w,y+265),brush.Get(),3);}}text(L"A  Select     B  Guide / Back     D-pad  Navigate",60,650,1100,50);if(detail||guide){box(0,0,1280,720,D2D1::ColorF(0,0,0,.55f));box(300,140,680,440,D2D1::ColorF(.13f,.19f,.1f));text(guide?L"Xbox Guide":cards[section][selected],340,175,600,80,true);text(guide?L"Player 1   |   Local profile":L"Preview — feature not implemented yet.",340,285,600,80);text(L"Enter / Esc — Close",340,500,600,50);}}HRESULT hr=target->EndDraw();if(hr==D2DERR_RECREATE_TARGET)resize();swap->Present(1,0);}
+LRESULT CALLBACK proc(HWND h,UINT m,WPARAM w,LPARAM l){switch(m){case WM_SIZE:if(w!=SIZE_MINIMIZED&&swap)resize();return 0;case WM_KEYDOWN:key(w);return 0;case WM_DESTROY:PostQuitMessage(0);return 0;}return DefWindowProcW(h,m,w,l);}
+int WINAPI wWinMain(HINSTANCE h,HINSTANCE,LPWSTR,int){WNDCLASSW wc={};wc.hInstance=h;wc.lpfnWndProc=proc;wc.lpszClassName=L"massXbox360";wc.hCursor=LoadCursor(nullptr,IDC_ARROW);RegisterClassW(&wc);window=CreateWindowW(wc.lpszClassName,L"massXbox360 — NXE Preview",WS_OVERLAPPEDWINDOW,CW_USEDEFAULT,CW_USEDEFAULT,1280,760,nullptr,nullptr,h,nullptr);if(!window||!init()){MessageBoxW(nullptr,L"Graphics initialization failed.",L"massXbox360",MB_ICONERROR);return 1;}ShowWindow(window,SW_SHOW);MSG msg={};for(;;){while(PeekMessageW(&msg,nullptr,0,0,PM_REMOVE)){if(msg.message==WM_QUIT)return 0;TranslateMessage(&msg);DispatchMessageW(&msg);}if(IsIconic(window))Sleep(50);else frame();}}
