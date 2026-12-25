@@ -1,0 +1,33 @@
+name: massXbox360 Legacy x86
+on:
+  push:
+    paths: ['src/legacy.cpp', '.github/workflows/legacy.yml']
+  workflow_dispatch:
+jobs:
+  legacy:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install legacy compiler
+        shell: pwsh
+        run: choco install mingw --version=8.1.0 --x86 --yes --no-progress
+      - name: Compile
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory -Force build | Out-Null
+          $bin = 'C:\ProgramData\chocolatey\lib\mingw\tools\install\mingw32\bin'
+          $env:Path = "$bin;$env:Path"
+          $g = Join-Path $bin 'g++.exe'
+          if (!(Test-Path $g)) { throw "Compiler not found: $g" }
+          & $g --version
+          if ($LASTEXITCODE -ne 0) { throw "Compiler startup failed: $LASTEXITCODE" }
+          & $g -dumpmachine
+          & $g -v -m32 -Os -static -D_WIN32_WINNT=0x0501 -DWINVER=0x0501 -mwindows '-Wl,--major-subsystem-version,5,--minor-subsystem-version,1' src/legacy.cpp -lgdi32 -luser32 -lmsimg32 -lwinmm -ladvapi32 -lwininet -lshell32 -o build/massXbox360-XP.exe
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          & (Join-Path $bin 'objdump.exe') -p build/massXbox360-XP.exe
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          Copy-Item build/massXbox360-XP.exe build/massXbox360-Lite.exe
+      - uses: actions/upload-artifact@v4
+        with:
+          name: massXbox360-Legacy-x86
+          path: build/*.exe
