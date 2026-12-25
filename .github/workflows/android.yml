@@ -5,6 +5,8 @@ on:
       - 'android/**'
       - '.github/workflows/android.yml'
   workflow_dispatch:
+permissions:
+  contents: write
 jobs:
   apk:
     runs-on: ubuntu-latest
@@ -32,3 +34,15 @@ jobs:
         with:
           name: massXbox360-Mobile-APK
           path: android/app/build/outputs/apk/debug/app-debug.apk
+
+      - name: Prepare release APK
+        run: cp android/app/build/outputs/apk/debug/app-debug.apk massXbox360-Mobile.apk
+      - name: Publish Android release
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: mobile-build-${{ github.run_number }}
+          name: massXbox360 Mobile Build ${{ github.run_number }}
+          files: massXbox360-Mobile.apk
+          fail_on_unmatched_files: true
+          prerelease: true
+          body: Android debug APK. Install directly on a compatible Android device.
